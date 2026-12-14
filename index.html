@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cyber BeatBox</title>
+  
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="beatbox-container">
+    <!-- Nomes dos Instrumentos -->
+    <div class="instruments-list" id="instrumentNames"></div>
+
+    <!-- Grade 16x16 -->
+    <div class="grid-container" id="grid"></div>
+
+    <!-- Controles e Mensagens -->
+    <div class="controls-panel">
+      <div class="bpm-display">Tempo: <span id="bpmValue">120</span> BPM</div>
+      <button class="a" id="startBtn">Start</button>
+      <button class="b" id="stopBtn">Stop</button>
+      <button class="c" id="upTempoBtn">Tempo Up</button>
+      <button class="d" id="downTempoBtn">Tempo Down</button>
+      <button class="e" id="sendBtn">Send It</button>
+
+      <textarea id="userMessage" placeholder="Digite uma mensagem..."></textarea>
+      <ul class="incoming-list" id="incomingList"></ul>
+    </div>
+  </div>
+
+  <script>
+    const instrumentNames = [
+      "Bass Drum", "Closed Hi-Hat", "Open Hi-Hat", "Acoustic Snare",
+      "Crash Cymbal", "Hand Clap", "High Tom", "Hi Bongo",
+      "Maracas", "Whistle", "Low Conga", "Cowbell",
+      "Vibraslap", "Low-mid Tom", "High Agogo", "Open Hi Conga"
+    ];
+
+    const userName = prompt("Informe o nome do usuário ao iniciar:", "DJ_Web") || "User";
+    let nextNum = 0;
+    let bpm = 120;
+    let isPlaying = false;
+    let currentStep = 0;
+    let timerID = null;
+
+    const checkboxes = [];
+    const savedSequences = new Map();
+
+    // Inicializa Web Audio API
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    const audioCtx = new AudioContext();
+
+    // Constrói a interface
+    const namesContainer = document.getElementById('instrumentNames');
+    const gridContainer = document.getElementById('grid');
+
+    instrumentNames.forEach((name) => {
+      const label = document.createElement('div');
+      label.className = 'instrument-label';
+      label.textContent = name;
+      namesContainer.appendChild(label);
+    });
+
+    for (let i = 0; i < 256; i++) {
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'beat-box';
+      checkboxes.push(cb);
+      gridContainer.appendChild(cb);
+    }
+
+    // Sintetizador simples para simular os 16 sons MIDI
+    function playInstrument(index) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      // Frequências e envelopes diferentes para distinguir cada instrumento
+      const freqs = [60, 800, 600, 180, 1000, 400, 220, 350, 1200, 1800, 140, 540, 700, 160, 680, 290];
+      osc.type = index % 3 === 0 ? 'triangle' : (index % 2 === 0 ? 'square' : 'sine');
+      osc.frequency.setValueAtTime(freqs[index], now);
+
+      if (index === 0 || index === 6 || index === 13) {
+        // Queda de pitch para tambores (Bass Drum / Toms)
+        osc.frequency.exponentialRampToValueAtTime(30, now + 0.15);
+      }
+
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (index === 2 || index === 4 ? 0.3 : 0.12));
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.3);
+    }
+
+    // Loop do Sequenciador
+    function step() {
+      // Remove destaque anterior
+      checkboxes.forEach(cb => cb.classList.remove('playing'));
+
+      for (let row = 0; row < 16; row++) {
+        const index = (row * 16) + currentStep;
+        const cb = checkboxes[index];
+        cb.classList.add('playing');
+
+        if (cb.checked) {
+          playInstrument(row);
+        }
+      }
+
+      currentStep = (currentStep + 1) % 16;
+      const stepTimeMs = (60 / bpm / 4) * 1000; // Semicolcheias (PPQ 4)
+      timerID = setTimeout(step, stepTimeMs);
+    }
+
+    // Eventos dos Botões
+    document.getElementById('startBtn').addEventListener('click', () => {
+      if (!isPlaying) {
+        isPlaying = true;
+        currentStep = 0;
+        step();
+      }
+    });
+
+    document.getElementById('stopBtn').addEventListener('click', () => {
+      isPlaying = false;
+      clearTimeout(timerID);
+      checkboxes.forEach(cb => cb.classList.remove('playing'));
+    });
+
+    document.getElementById('upTempoBtn').addEventListener('click', () => {
+      bpm = Math.round(bpm * 1.03);
+      document.getElementById('bpmValue').textContent = bpm;
+    });
+
+    document.getElementById('downTempoBtn').addEventListener('click', () => {
+      bpm = Math.round(bpm * 0.97);
+      document.getElementById('bpmValue').textContent = bpm;
+    });
+
+    // Enviar mensagem e salvar estado da batida
+    document.getElementById('sendBtn').addEventListener('click', () => {
+      const msgInput = document.getElementById('userMessage');
+      const labelText = `${userName}${nextNum++}: ${msgInput.value}`;
+      const state = checkboxes.map(cb => cb.checked);
+
+      savedSequences.set(labelText, state);
+
+      const li = document.createElement('li');
+      li.textContent = labelText;
+      li.addEventListener('click', () => {
+        document.querySelectorAll('.incoming-list li').forEach(el => el.classList.remove('selected'));
+        li.classList.add('selected');
+
+        const loadedState = savedSequences.get(labelText);
+        loadedState.forEach((checked, i) => checkboxes[i].checked = checked);
+
+        // Reinicia a batida ao selecionar
+        document.getElementById('stopBtn').click();
+        document.getElementById('startBtn').click();
+      });
+
+      document.getElementById('incomingList').appendChild(li);
+      msgInput.value = '';
+    });
+  </script>
+</body>
+</html
